@@ -176,7 +176,8 @@ export async function resetMonthlyUsageIfNeeded(
   const lastReset = new Date(user.last_reset_date as string);
   const needsReset =
     today.getFullYear() > lastReset.getFullYear() ||
-    today.getMonth() > lastReset.getMonth();
+    (today.getFullYear() === lastReset.getFullYear() &&
+      today.getMonth() > lastReset.getMonth());
 
   if (!needsReset) return user as DbUser;
 
@@ -200,7 +201,7 @@ export async function resetMonthlyUsageIfNeeded(
 }
 
 /**
- * Increments monthly_hook_usage and logs to usage_logs.
+ * Increments monthly_hook_usage (atomically via RPC) and logs to usage_logs.
  */
 export async function addUsage(
   userId: string,
@@ -209,29 +210,21 @@ export async function addUsage(
 ): Promise<void> {
   const db = createServerSupabaseClient();
 
-  // Fetch current usage
-  const { data: user, error: fetchError } = await db
-    .from("users")
-    .select("monthly_hook_usage")
-    .eq("id", userId)
-    .single();
+  // Atomically increment monthly_hook_usage using the Postgres RPC so
+  // concurrent requests cannot race and under-count usage.
+  if (creditsUsed > 0) {
+    const { error: rpcError } = await db.rpc("increment_hook_usage", {
+      p_user_id: userId,
+      p_credits: creditsUsed,
+    });
 
-  if (fetchError || !user) {
-    throw new Error(`addUsage: cannot fetch user ${userId}`);
+    if (rpcError) {
+      throw new Error(`addUsage rpc failed: ${rpcError.message}`);
+    }
   }
 
-  const newUsage = (user.monthly_hook_usage as number) + creditsUsed;
-
-  const { error: updateError } = await db
-    .from("users")
-    .update({ monthly_hook_usage: newUsage })
-    .eq("id", userId);
-
-  if (updateError) {
-    throw new Error(`addUsage update failed: ${updateError.message}`);
-  }
-
-  // Log to usage_logs
+  // Log to usage_logs. Log failures are non-fatal (never throw);
+  // increment failures above are fatal and have already thrown.
   const { error: logError } = await db.from("usage_logs").insert({
     user_id: userId,
     action_type: actionType,
@@ -239,7 +232,6 @@ export async function addUsage(
   });
 
   if (logError) {
-    // Non-fatal — log but don't throw
     console.error("addUsage: failed to write usage_log", logError.message);
   }
 }

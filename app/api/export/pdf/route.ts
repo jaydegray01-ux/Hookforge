@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getUserCapabilities } from "@/lib/capabilities";
 import { addUsage } from "@/lib/supabase/db";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, sanitizeFilename } from "@/lib/utils";
 import { jsPDF } from "jspdf";
 import type { GeneratedHook } from "@/types/database";
 import { z } from "zod";
@@ -170,7 +170,7 @@ export async function POST(req: NextRequest) {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="hookforge-${productName.replace(/\s+/g, "-").toLowerCase()}.pdf"`,
+      "Content-Disposition": `attachment; filename="hookforge-${sanitizeFilename(productName)}.pdf"`,
     },
   });
 }
