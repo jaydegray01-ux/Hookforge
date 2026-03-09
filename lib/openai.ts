@@ -5,7 +5,20 @@ import {
 } from "@/config/prompts";
 import type { GeneratedHook } from "@/types/database";
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+// Lazy singleton — only instantiated on first call, never at module-import time.
+// This prevents Next.js from throwing during build-time page-data collection
+// when OPENAI_API_KEY is absent from the build environment.
+let _openai: OpenAI | null = null;
+
+function getOpenAI(): OpenAI {
+  if (!_openai) {
+    if (!process.env.OPENAI_API_KEY) {
+      throw new Error("Missing OPENAI_API_KEY environment variable.");
+    }
+    _openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  }
+  return _openai;
+}
 
 const MAX_RETRIES = 2;
 
@@ -24,7 +37,7 @@ export async function generateHooks(params: {
   const userPrompt = buildHookGenerationPrompt(params);
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    const completion = await openai.chat.completions.create({
+    const completion = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       messages: [
         { role: "system", content: HOOK_GENERATION_SYSTEM_PROMPT },

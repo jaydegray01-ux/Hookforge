@@ -7,8 +7,8 @@ import {
   syncUserPlan,
 } from "@/lib/supabase/db";
 
-// Stripe requires the raw body for signature verification — disable body parsing
-export const config = { api: { bodyParser: false } };
+// Stripe requires the raw body for signature verification.
+// In the App Router, req.text() already returns the raw body — no special config needed.
 
 export async function POST(req: NextRequest) {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
